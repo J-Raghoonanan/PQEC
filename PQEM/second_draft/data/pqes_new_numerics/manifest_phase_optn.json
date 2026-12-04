@@ -1,0 +1,167 @@
+{
+  "simulator": "pqes_new_numerics_v2",
+  "profile": "full",
+  "seed": 31,
+  "rmse_target": 0.03,
+  "delta_method_guard_St2": 50,
+  "task_profiles": {
+    "phase_optn": "full"
+  },
+  "task_runtimes_s": {
+    "phase_optn": 414.2
+  },
+  "workers": 12,
+  "n_sets": {
+    "tree_parallel": [
+      2,
+      4,
+      8,
+      16
+    ],
+    "tree_recycled": [
+      2,
+      4,
+      8,
+      16
+    ],
+    "tree_sequential": [
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      10,
+      11,
+      12,
+      13,
+      14,
+      15,
+      16
+    ],
+    "coherent_request": [
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      10,
+      11,
+      12,
+      13,
+      14,
+      15,
+      16
+    ],
+    "wide_cyclic": [
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      10,
+      11,
+      12,
+      13,
+      14,
+      15,
+      16
+    ],
+    "derangement": [
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8
+    ]
+  },
+  "uniform_rule_reference_hardware": {
+    "fast_mid": {
+      "eps1": 0.0005,
+      "eps2": 0.005,
+      "eps3": 0.005,
+      "readout_q": 0.01,
+      "ancilla_reset_p": 0.005,
+      "data_reset_p": 0.005,
+      "idle_gamma": 0.0005,
+      "idle_phi": 0.0005,
+      "t_prep": 3,
+      "t_meas": 1,
+      "t_reset": 1,
+      "obs_readout_q": 0.01,
+      "obs_basis_change": true,
+      "obs_flip_correction": true,
+      "derangement_readout": "mid"
+    },
+    "fast_end": {
+      "eps1": 0.0005,
+      "eps2": 0.005,
+      "eps3": 0.005,
+      "readout_q": 0.01,
+      "ancilla_reset_p": 0.005,
+      "data_reset_p": 0.005,
+      "idle_gamma": 0.0005,
+      "idle_phi": 0.0005,
+      "t_prep": 3,
+      "t_meas": 1,
+      "t_reset": 1,
+      "obs_readout_q": 0.01,
+      "obs_basis_change": true,
+      "obs_flip_correction": true,
+      "derangement_readout": "end"
+    },
+    "slow_mid": {
+      "eps1": 0.0005,
+      "eps2": 0.005,
+      "eps3": 0.005,
+      "readout_q": 0.01,
+      "ancilla_reset_p": 0.005,
+      "data_reset_p": 0.005,
+      "idle_gamma": 0.0005,
+      "idle_phi": 0.0005,
+      "t_prep": 3,
+      "t_meas": 10,
+      "t_reset": 5,
+      "obs_readout_q": 0.01,
+      "obs_basis_change": true,
+      "obs_flip_correction": true,
+      "derangement_readout": "mid"
+    },
+    "slow_end": {
+      "eps1": 0.0005,
+      "eps2": 0.005,
+      "eps3": 0.005,
+      "readout_q": 0.01,
+      "ancilla_reset_p": 0.005,
+      "data_reset_p": 0.005,
+      "idle_gamma": 0.0005,
+      "idle_phi": 0.0005,
+      "t_prep": 3,
+      "t_meas": 10,
+      "t_reset": 5,
+      "obs_readout_q": 0.01,
+      "obs_basis_change": true,
+      "obs_flip_correction": true,
+      "derangement_readout": "end"
+    }
+  },
+  "specifications": {
+    "setting": "phase_uniform grid: M=2, bell_tilted, source_pauli_p=0.14, readout q x idle rate x eps2 x latency profile, uniform readout rule with the O bits corrected",
+    "n_sets": "tree_parallel and tree_recycled at N in {2,4,8,16} (balanced trees); tree_sequential, coherent_request and wide_cyclic at N=2..16; derangement at N=2..8 (quick profile: smaller sets, see n_sets)",
+    "derangement_simulation": "dense joint state for 1+MN<=9 (run_derangement); exact branching above (core.derangement_branching: spent registers read out at once, branches merged by the multiset of outcome strings)",
+    "shot_planning": "core.plan_shots at rmse_target with the S t^2>=50 guard, as in phase_uniform",
+    "ranking": "not done here; the third draft ranks each cell by (metric, width, clock_duration) over every arm at every N in these CSVs",
+    "monte_carlo": "every feasible row of phase_uniform_optN.csv and phase_uniform_optN_end.csv: mc_validate at the planned shots, seed seed_for(seed, \"pqem_recut\", timing, architecture, N, eps2, latency_profile, readout_q, idle_rate); ratio = rmse/rmse_target",
+    "csvs": "phase_uniform_optN.csv (derangement read mid-circuit, every arm), phase_uniform_optN_end.csv (derangement read at the end), phase_uniform_optN_mc.csv (Monte Carlo; timing mid or end)"
+  }
+}

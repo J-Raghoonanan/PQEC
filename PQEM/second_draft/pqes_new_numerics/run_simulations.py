@@ -86,6 +86,12 @@ V. STUDIES -> CSV
               O bits corrected / uncorrected), derangement read 'mid' and 'end'
     phase_baseline, placement_baseline, channel_physical_baseline
               unmitigated execution (N=1, no control) at the same target RMSE
+  phase_optn (--task phase_optn; its own manifest)
+    phase_uniform_optN[_end,_mc]  the phase_uniform grid with every arm at every
+              N it may use (trees at N=2,4,8,16; S, C, W at 2..16; derangement
+              at 2..8, exact branching simulation above 9 qubits), derangement
+              read 'mid' (all arms) and 'end' (derangement only), and the Monte
+              Carlo check of every feasible row
 
 All operators are exact density matrices within the stated Markovian model.
 No figure is produced here; no 'hardware advantage' is asserted anywhere.
@@ -103,7 +109,7 @@ import pandas as pd
 from core import (Hardware,Ledger,ARCH,MEASURED,simulate,simulate_moments,noisy_input,pure_dm,metrics,
                   moments_metrics,resources,plan_shots,outcome_table,mc_rmse,spectral_power,
                   partial_trace,dag,PLUS_DM,X,Y,Z,H,S_GATE,I2,depolarize_subset,
-                  derangement_moments,derangement_table)
+                  derangement_moments,derangement_table,derangement_branching)
 import circuits
 from circuits import cut_case,run_layers,apply_layer,study_layers,ideal_output,count_gates,vcp_pauli_proxy
 import vcp_physical as vp
@@ -589,6 +595,90 @@ def channel_physical_baseline_study(profile,eps=EPS):
     return rows
 
 
+# --------------------------------------------------------------------------- each implementation at its own cheapest N
+POW2_N=(2,4,8,16)
+
+
+def optn_sets(profile):
+    """N each arm may use in phase_optn: the trees (P, R) at powers of two only,
+    as the paper defines them; S, C and W at N=2..16; D at N=2..8 (dense for
+    1+MN<=9, exact branching above). The quick profile keeps D@5 so that it
+    still exercises the branching simulator."""
+    if profile=='quick':
+        small=(2,3,4)
+        return {'tree_parallel':(2,4),'tree_recycled':(2,4),'tree_sequential':small,'coherent_request':small,
+                'wide_cyclic':small,'derangement':(2,3,4,5)}
+    wide=tuple(range(2,17))
+    return {'tree_parallel':POW2_N,'tree_recycled':POW2_N,'tree_sequential':wide,'coherent_request':wide,
+            'wide_cyclic':wide,'derangement':tuple(range(2,9))}
+
+
+def optn_eval(rho,N,arch,hw,O,mu0,ro):
+    """arm_eval, except that the derangement arm above 1+MN=9 qubits runs on
+    core.derangement_branching (exact) instead of the dense joint state."""
+    M=int(round(math.log2(rho.shape[0])))
+    if arch=='derangement' and not derangement_ok(M,N):
+        mom,led,table=derangement_branching(rho,N,hw,ro)
+        return moments_metrics(mom,mu0),led,table
+    return arm_eval(rho,N,arch,hw,O,mu0,ro=ro)
+
+
+def _optn_slice(job):
+    """One (timing, eps2, latency) slice of phase_optn: (grid rows, Monte Carlo rows).
+    Timing 'mid' holds every arm; 'end' only the derangement arm, the one arm
+    whose result depends on the readout timing."""
+    profile,seed,eps,timing,e2,lp=job
+    M=2;p=.14
+    rho,target=noisy_input(M,'bell_tilted',p);ro=target_readout('bell_tilted',M,target)
+    qvals,rvals,_,mc_reps=_phase_grid(profile)
+    sets=optn_sets(profile)
+    if timing=='end':sets={'derangement':sets['derangement']}
+    rows=[];mc=[]
+    for q in qvals:
+        for r in rvals:
+            hw=uniform_rule(reference(lp,e2,readout_q=float(q),idle_gamma=float(r),idle_phi=float(r)),timing,True)
+            for arch,Ns in sets.items():
+                for N in Ns:
+                    met,led,table=optn_eval(rho,N,arch,hw,target,1.,ro)
+                    plan=plan_shots(met,eps)
+                    rows.append(dict(architecture=arch,readout_rule=_rule_name(hw),M=M,N=N,target='bell_tilted',
+                                     source_pauli_p=p,latency_profile=lp,idle_rate=float(r),rmse_target=eps,
+                                     **hw_cols(hw,readout=True),**met,feasible=plan['feasible'],shots=plan['shots'],
+                                     shots_delta=plan['shots_delta'],guard_binding=plan['guard_binding'],
+                                     **led.record('clock_'),**cost_record(led,met,plan)))
+                    if plan['feasible']:
+                        # 'pqem_recut' is the key of the run behind the third draft's Table III and Fig. 8
+                        res=mc_validate(table,1.,plan['shots'],mc_reps,
+                                        seed_for(seed,'pqem_recut',timing,arch,N,e2,lp,float(q),float(r)))
+                        mc.append(dict(timing=timing,architecture=arch,N=N,eps2=e2,latency_profile=lp,readout_q=float(q),
+                                       idle_rate=float(r),shots=plan['shots'],guard_binding=plan['guard_binding'],
+                                       bias=met['bias'],normalization=met['normalization'],
+                                       variance_coeff=met['variance_coeff'],**res,ratio=res['rmse']/eps))
+    return rows,mc
+
+
+def phase_optn_study(profile,seed,eps=EPS,workers=1):
+    """The phase_uniform grid (M=2, bell_tilted, p_src=0.14, uniform rule with
+    the O bits corrected) with every arm at every N it may use (optn_sets),
+    so each implementation can be ranked at its own cheapest N. Returns three
+    row lists:
+      grid  derangement read mid-circuit, every arm   -> phase_uniform_optN.csv
+      end   derangement read at the end, D only       -> phase_uniform_optN_end.csv
+      mc    Monte Carlo of every feasible row of both -> phase_uniform_optN_mc.csv
+    Slices run in order on `workers` processes; the output does not depend on
+    the worker count."""
+    _,_,slices,_=_phase_grid(profile)
+    jobs=[(profile,seed,eps,timing,e2,lp) for timing in ('mid','end') for e2,lp in slices]
+    if workers>1:
+        from multiprocessing import get_context
+        with get_context('spawn').Pool(workers) as pool:res=pool.map(_optn_slice,jobs,chunksize=1)
+    else:res=[_optn_slice(j) for j in jobs]
+    grid=[r for j,(rr,_) in zip(jobs,res) if j[3]=='mid' for r in rr]
+    end=[r for j,(rr,_) in zip(jobs,res) if j[3]=='end' for r in rr]
+    mc=[r for _,m in res for r in m]
+    return grid,end,mc
+
+
 def vcp_proxy_study(profile):
     rows=[]
     for M,fam in ([(2,'entangling')] if profile=='quick' else [(1,'entangling'),(2,'entangling'),(2,'product')]):
@@ -928,15 +1018,20 @@ TASKS=['validation','readout','shots','mechanisms','phase','placement','channel_
 # them all). They write only their own CSVs and manifest_readout_rule.json.
 READOUT_TASKS=['phase_uniform','phase_uniform_uncorrected','phase_baseline','placement_baseline',
                'channel_physical_baseline']
+# Each implementation at its own cheapest N (--task phase_optn). It writes only
+# phase_uniform_optN{,_end,_mc}.csv and manifest_phase_optn.json.
+OPTN_TASKS=['phase_optn']
+OPTN_CSVS=('phase_uniform_optN','phase_uniform_optN_end','phase_uniform_optN_mc')
 
 
 def main():
     parser=argparse.ArgumentParser(description='Self-contained PQES noisy-VD numerics')
     parser.add_argument('--profile',choices=['quick','standard','full'],default='quick')
-    parser.add_argument('--task',choices=['all','readout_rule']+TASKS+READOUT_TASKS,default='all')
+    parser.add_argument('--task',choices=['all','readout_rule']+TASKS+READOUT_TASKS+OPTN_TASKS,default='all')
     parser.add_argument('--seed',type=int,default=31)
     parser.add_argument('--rmse',type=float,default=EPS,help='Target RMSE for shot planning')
     parser.add_argument('--data-dir',type=Path,default=DEFAULT_DATA)
+    parser.add_argument('--workers',type=int,default=1,help='processes for phase_optn (output does not depend on it)')
     args=parser.parse_args()
     args.data_dir.mkdir(parents=True,exist_ok=True)
     if not 0<args.rmse<1:raise ValueError('rmse must be in (0,1)')
@@ -954,7 +1049,8 @@ def main():
            'phase_uniform_uncorrected':lambda:phase_uniform_study(P,args.seed,args.rmse,correct=False),
            'phase_baseline':lambda:phase_baseline_study(P,args.rmse),
            'placement_baseline':lambda:placement_baseline_study(P,args.rmse),
-           'channel_physical_baseline':lambda:channel_physical_baseline_study(P,args.rmse)}
+           'channel_physical_baseline':lambda:channel_physical_baseline_study(P,args.rmse),
+           'phase_optn':lambda:phase_optn_study(P,args.seed,args.rmse,args.workers)}
     selected={'all':TASKS,'readout_rule':READOUT_TASKS}.get(args.task,[args.task])
     print('='*75);print('PQES NEW NUMERICS — COMPILED-GATE NOISY INSTRUMENTS ON ONE CLOCK')
     print(f'profile={P} task={args.task} data={args.data_dir}');print('='*75)
@@ -964,12 +1060,16 @@ def main():
         out=tasks[title]()
         if title=='global_depol':
             write_csv(out[0],args.data_dir/'global_depol.csv');write_csv(out[1],args.data_dir/'global_boundaries.csv')
+        elif title=='phase_optn':
+            for rows,name in zip(out,OPTN_CSVS):write_csv(rows,args.data_dir/f'{name}.csv')
         else:write_csv(out,args.data_dir/f'{title}.csv')
         runtimes[title]=round(time.time()-t0,1);print(f'  {title}: {runtimes[title]} s')
     published=[t for t in selected if t in TASKS]
     if published:write_manifest(args,published,{t:runtimes[t] for t in published})
     new=[t for t in selected if t in READOUT_TASKS]
     if new:write_readout_manifest(args,new,{t:runtimes[t] for t in new})
+    optn=[t for t in selected if t in OPTN_TASKS]
+    if optn:write_optn_manifest(args,{t:runtimes[t] for t in optn})
     print('Done. Plot from CSV with: python pqes_new_numerics/plot_results.py')
 
 
@@ -1020,6 +1120,25 @@ def write_readout_manifest(args,selected,runtimes):
                      'unmitigated_baseline':'N=1: one noisy source copy (or one run of the algorithm circuit), O read with the readout rule of the run, no control, so t=1 and c=0; duration t_prep (or circuit depth) + t_meas; exact shots S=max(1,ceil(v/(eps^2-b^2))) at the target RMSE, infeasible if b^2>=eps^2, without the S t^2 guard; rmse_exact=sqrt(b^2+v/S) at those shots is its exact RMSE, so it is not Monte Carlo validated and the Monte Carlo columns are NaN',
                      'csvs':'phase_uniform.csv (uniform), phase_uniform_uncorrected.csv (uniform_uncorrected), phase_baseline.csv (published, uniform, uniform_uncorrected), placement_baseline.csv and channel_physical_baseline.csv (published)'})
     mpath.write_text(json.dumps(manifest,indent=2))
+
+
+def write_optn_manifest(args,runtimes):
+    """manifest_phase_optn.json: phase_optn only (the other manifests are untouched)."""
+    P=args.profile
+    manifest=dict(simulator='pqes_new_numerics_v2',profile=P,seed=args.seed,rmse_target=args.rmse,
+                  delta_method_guard_St2=50,task_profiles={t:P for t in runtimes},task_runtimes_s=runtimes,
+                  workers=args.workers,n_sets={k:list(v) for k,v in optn_sets(P).items()},
+                  uniform_rule_reference_hardware={f'{lp}_{t}':uniform_rule(reference(lp),t).record(readout=True)
+                                                   for lp in ('fast','slow') for t in ('mid','end')},
+                  specifications={
+                     'setting':'phase_uniform grid: M=2, bell_tilted, source_pauli_p=0.14, readout q x idle rate x eps2 x latency profile, uniform readout rule with the O bits corrected',
+                     'n_sets':'tree_parallel and tree_recycled at N in {2,4,8,16} (balanced trees); tree_sequential, coherent_request and wide_cyclic at N=2..16; derangement at N=2..8 (quick profile: smaller sets, see n_sets)',
+                     'derangement_simulation':'dense joint state for 1+MN<=9 (run_derangement); exact branching above (core.derangement_branching: spent registers read out at once, branches merged by the multiset of outcome strings)',
+                     'shot_planning':'core.plan_shots at rmse_target with the S t^2>=50 guard, as in phase_uniform',
+                     'ranking':'not done here; the third draft ranks each cell by (metric, width, clock_duration) over every arm at every N in these CSVs',
+                     'monte_carlo':'every feasible row of phase_uniform_optN.csv and phase_uniform_optN_end.csv: mc_validate at the planned shots, seed seed_for(seed, "pqem_recut", timing, architecture, N, eps2, latency_profile, readout_q, idle_rate); ratio = rmse/rmse_target',
+                     'csvs':'phase_uniform_optN.csv (derangement read mid-circuit, every arm), phase_uniform_optN_end.csv (derangement read at the end), phase_uniform_optN_mc.csv (Monte Carlo; timing mid or end)'})
+    (args.data_dir/'manifest_phase_optn.json').write_text(json.dumps(manifest,indent=2))
 
 
 if __name__=='__main__':main()
