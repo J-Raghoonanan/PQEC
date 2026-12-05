@@ -210,7 +210,7 @@ The uniform rule (`run_simulations.uniform_rule`) applies to every readout of O:
    - The observable is the known ideal target projector, measured perfectly on every measured register, including the derangement arm's mid-circuit readouts.
    - Its uncomputation cost is not included.
    - Readout error `readout_q` acts only on recorded sign and control bits (tree ancillas, the coherent control, VCP2 controls).
-   - The `readout_rule` tasks replace this with the uniform rule above, for the phase study only. Basis-change compilations exist for the `bell_tilted` (M=2) and `tilted` (M=1) targets.
+   - The `readout_rule` and `phase_optn` tasks replace this with the uniform rule above, for the phase study only. Basis-change compilations exist for the `bell_tilted` (M=2) and `tilted` (M=1) targets.
 3. **Data reset error** is phenomenological (|0…0⟩ substitution).
 4. **VCP2 auxiliary:**
    - the I/2ᵏ auxiliary is prepared ideally;

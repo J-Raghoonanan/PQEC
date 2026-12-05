@@ -7,7 +7,7 @@ This file is the project's committed home for project-intrinsic agent knowledge:
 - **Reproducing the committed CSVs:** use a venv with Python 3.13.1, `numpy==2.5.4`, `pandas==3.0.6`, `scipy==1.18.1`, `matplotlib==3.11.2` and `pytest`. Other NumPy versions change the sampled columns.
 - **Verifying byte-identity:**
   - from `PQEM/second_draft/`, run `python pqes_new_numerics/run_simulations.py --profile full --seed 31 --rmse 0.03 --data-dir <scratch>` (about 10 min) and `cmp` each CSV against the committed one;
-  - `manifest.json` always differs in `task_runtimes_s`;
+  - every `manifest*.json` always differs in `task_runtimes_s`;
   - `--task readout_rule` writes only its own CSVs and `manifest_readout_rule.json`.
   - `--task phase_optn` writes only `phase_uniform_optN*.csv` and `manifest_phase_optn.json`; regenerate it with `OMP_NUM_THREADS=1` (README command).
 - `PQEM/second_draft/manuscript/`, `PQEM/third_draft/` and `PQEC/first_draft/manuscript/` are never committed to this repository.
