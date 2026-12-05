@@ -17,15 +17,18 @@ Requires Python 3.10+ with NumPy, SciPy, pandas, Matplotlib and pytest. Qiskit i
 
 ```bash
 python -m pip install -r pqes_new_numerics/requirements.txt
-python -m pytest -q pqes_new_numerics/tests/        # ~2 s
+python -m pytest -q pqes_new_numerics/tests/        # ~20 s
 python pqes_new_numerics/run_simulations.py --profile quick      # ~6 s, smoke test
 python pqes_new_numerics/run_simulations.py --profile standard   # ~2 min
 python pqes_new_numerics/run_simulations.py --profile full --seed 31 --rmse 0.03
 python pqes_new_numerics/plot_results.py
 python pqes_new_numerics/run_simulations.py --profile full --seed 31 --rmse 0.03 --task readout_rule   # ~4 min
+OMP_NUM_THREADS=1 python pqes_new_numerics/run_simulations.py --profile full --seed 31 --rmse 0.03 --task phase_optn   # ~19 min
 ```
 
 `--task all` runs the published studies only. `--task readout_rule` runs the uniform observable-readout rule and the unmitigated baseline (below). It writes only its own CSVs and `manifest_readout_rule.json`.
+
+`--task phase_optn` runs every implementation at every N it may use (below), so each can be ranked at its own cheapest N. It writes only `phase_uniform_optN.csv`, `phase_uniform_optN_end.csv`, `phase_uniform_optN_mc.csv` and `manifest_phase_optn.json`. The committed files were generated with `OMP_NUM_THREADS=1`, as above.
 
 The committed data in `../data/pqes_new_numerics/` come from the `full` profile, with the arguments shown above. `manifest.json` records:
 - the profile and per-task runtimes;
@@ -50,6 +53,7 @@ The committed data were generated with NumPy 2.5.4 (x86_64 wheel). Seeds are fix
 | `tests/oracle.py` | Independent brute-force simulator: explicit Kraus sums, all registers kept, all outcome strings enumerated |
 | `tests/test_validation.py`, `tests/test_studies.py` | Ideal identities, oracle comparisons, hand-derived clock checks, one regression test per audit defect, and study formulas against brute force |
 | `tests/test_readout_rule.py` | Readout rule and baseline: published defaults, analytic flip and baseline cases, `end` = `mid` at zero idle, `end` against the oracle |
+| `tests/test_phase_optn.py` | Branching derangement simulator against the dense one (moments, outcome table, ledger) and the ideal identities beyond the dense limit; `phase_optn` at N = 4 against `phase_uniform` |
 | `RESULTS_OVERVIEW.md` | What the full-profile data show, favourable and unfavourable |
 | `FIGURE_CAPTIONS.md` | Draft captions describing exactly what each figure plots |
 
@@ -76,7 +80,7 @@ The committed data were generated with NumPy 2.5.4 (x86_64 wheel). Seeds are fix
 | `wide_cyclic` | N | 1 coherent | all copies present, no resets |
 | `derangement` | N | 1 coherent | wide_cyclic circuit; O measured on all N registers and averaged; each spent register read out mid-circuit as soon as its CSWAP ends |
 
-The `derangement` arm is Koczor's cyclic-derangement estimator. Each spent register is measured right after its CSWAP, charged the mid-circuit measurement duration `t_meas`, so it never idles until the final readout. It is simulated densely and only for 1+MN ≤ 9.
+The `derangement` arm is Koczor's cyclic-derangement estimator. Each spent register is measured right after its CSWAP, charged the mid-circuit measurement duration `t_meas`, so it never idles until the final readout. The published studies simulate it densely and only for 1+MN ≤ 9. `phase_optn` runs it above 9 qubits with the exact branching simulator `core.derangement_branching`: each spent register is read out at once, so only the (control, hub register) operator is carried, one per multiset of spent-register outcomes, and the joint law of the reported parity and the register-averaged value is exact.
 
 The three `tree_*` arms are PQES. The coherent arm is ideal-equivalent to a controlled N-cycle; a test checks this against the explicit permutation unitary.
 
@@ -166,6 +170,11 @@ With an ideal apparatus and no idle noise, VCP2 equals ideal channel purificatio
 | `phase_uniform`, `phase_uniform_uncorrected` | — | the `phase` grid under the uniform readout rule, with the O bits corrected (primary) or not (sensitivity); rows with `derangement_readout` `mid` and `end` each hold all six arms |
 | `phase_baseline` | — | unmitigated baseline on the `phase` grid; `readout_rule` is `published`, `uniform` or `uniform_uncorrected` |
 | `placement_baseline`, `channel_physical_baseline` | — | unmitigated baseline of those studies, published rule (one row per family or case, ε₂ and latency profile) |
+| `phase_optn` → `phase_uniform_optN` | — | the `phase_uniform` grid (uniform rule, O bits corrected, derangement read `mid`) with each arm at every N it may use: `tree_parallel` and `tree_recycled` at N ∈ {2, 4, 8, 16}, `tree_sequential`, `coherent_request` and `wide_cyclic` at N = 2–16, `derangement` at N = 2–8 (dense for 1+MN ≤ 9, branching above). No Monte Carlo columns |
+| `phase_optn` → `phase_uniform_optN_end` | — | the derangement arm alone, read at the end (`derangement_readout` `end`), N = 2–8; the other arms do not depend on the timing |
+| `phase_optn` → `phase_uniform_optN_mc` | — | Monte Carlo check (`mc_validate`, 2000 repetitions at the planned shots) of every feasible row of the two CSVs above; `timing` is `mid` or `end`, `ratio` = RMSE / target |
+
+**Ranking at each implementation's cheapest N** (`phase_optn`). The CSVs hold every eligible (arm, N) row of each cell; nothing is ranked here. The third draft ranks each cell by the cost metric, then width, then `clock_duration`, over all rows of all arms, so each implementation is compared at its own cheapest N. The Monte Carlo seed key is `seed_for(seed, 'pqem_recut', timing, architecture, N, eps2, latency_profile, readout_q, idle_rate)`; `pqem_recut` names the run behind the third draft's Table III and Fig. 8, whose numbers these files reproduce.
 
 **Observable-readout rule** (`readout.py`; `Hardware` fields recorded in the new CSVs only).
 
@@ -201,7 +210,7 @@ The uniform rule (`run_simulations.uniform_rule`) applies to every readout of O:
    - The observable is the known ideal target projector, measured perfectly on every measured register, including the derangement arm's mid-circuit readouts.
    - Its uncomputation cost is not included.
    - Readout error `readout_q` acts only on recorded sign and control bits (tree ancillas, the coherent control, VCP2 controls).
-   - The `readout_rule` tasks replace this with the uniform rule above, for the phase study only. Basis-change compilations exist for the `bell_tilted` (M=2) and `tilted` (M=1) targets.
+   - The `readout_rule` and `phase_optn` tasks replace this with the uniform rule above, for the phase study only. Basis-change compilations exist for the `bell_tilted` (M=2) and `tilted` (M=1) targets.
 3. **Data reset error** is phenomenological (|0…0⟩ substitution).
 4. **VCP2 auxiliary:**
    - the I/2ᵏ auxiliary is prepared ideally;
@@ -249,4 +258,8 @@ The suite covers:
   - the flip of the O bits matches (1−2q)μ + q for one register;
   - the correction is unbiased;
   - `end` = `mid` at zero idle, and `end` matches the oracle;
-  - the baseline matches the analytic F and F(1−F), and every baseline study plans its exact shot count and reports its exact RMSE.
+  - the baseline matches the analytic F and F(1−F), and every baseline study plans its exact shot count and reports its exact RMSE;
+- **branching derangement simulator and `phase_optn`** (`tests/test_phase_optn.py`):
+  - branching equals the dense arm (moments to 10⁻¹², outcome table, whole ledger) for M = 2, N = 2–4 and M = 1, N = 2, 3, 6 and 8, each at both timings, with and without the flip correction, and for M = 2, N = 5 at `mid` with the correction and at `end` without it;
+  - beyond the dense limit (M = 2, N = 6 and 8), the ideal identities t = Tr ρᴺ, Tr(OW) = Tr(Oρᴺ) and m₁ = Tr(Oρ), and the wide-cyclic ledger;
+  - the quick-profile `phase_optn` rows at N = 4 equal `phase_uniform`'s.
