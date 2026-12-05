@@ -17,7 +17,7 @@ Requires Python 3.10+ with NumPy, SciPy, pandas, Matplotlib and pytest. Qiskit i
 
 ```bash
 python -m pip install -r pqes_new_numerics/requirements.txt
-python -m pytest -q pqes_new_numerics/tests/        # ~2 s
+python -m pytest -q pqes_new_numerics/tests/        # ~20 s
 python pqes_new_numerics/run_simulations.py --profile quick      # ~6 s, smoke test
 python pqes_new_numerics/run_simulations.py --profile standard   # ~2 min
 python pqes_new_numerics/run_simulations.py --profile full --seed 31 --rmse 0.03
