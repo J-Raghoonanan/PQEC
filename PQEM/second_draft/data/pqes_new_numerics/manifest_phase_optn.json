@@ -8,9 +8,8 @@
     "phase_optn": "full"
   },
   "task_runtimes_s": {
-    "phase_optn": 414.2
+    "phase_optn": 1146.9
   },
-  "workers": 12,
   "n_sets": {
     "tree_parallel": [
       2,

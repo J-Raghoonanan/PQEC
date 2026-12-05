@@ -625,21 +625,6 @@ def run_derangement(rho,N:int,model:Hardware,O,t_prep=None,ledger=None):
     return dict(mom,R1=partial_trace(Rf,regs[0],M*N),W1=partial_trace(Wf,regs[0],M*N),Rfull=Rf,Wfull=Wf)
 
 
-def _readout_register(op,ro,n,off,hw:Hardware):
-    """Uniform-rule readout of the M-qubit register at wires off..off+M-1 of an
-    n-qubit operator: compiled basis change (noisy iff obs_basis_change), then
-    an independent X flip of each bit with probability obs_readout_q."""
-    from circuits import apply_layer   # circuits and readout import core
-    gate_hw=hw if hw.obs_basis_change else Hardware()
-    for layer in ro.layers:
-        op=apply_layer(op,layer,ro.M,gate_hw,offset=off,n=n)
-    if hw.obs_readout_q:
-        q=hw.obs_readout_q
-        for w in range(off,off+ro.M):
-            op=(1-q)*op+q*conj_local(op,X,(w,),n)
-    return op
-
-
 def _project_register(op,n,off,M,b):
     """<b| op |b> on the M-qubit register at wires off..off+M-1 of n wires."""
     t=op.reshape((2,)*(2*n))
@@ -668,7 +653,7 @@ def derangement_branching(rho,N:int,hw:Hardware,ro,t_prep=None):
     ledger equal run_derangement's plus readout.read_out's.
     Returns (moments dict, Ledger, outcome table (signs, values, probs)).
     """
-    from readout import reported_observable,uses_readout   # readout imports core
+    from readout import reported_observable,uses_readout,read_out   # readout and circuits import core
     from circuits import apply_layer
     tp=hw.t_prep if t_prep is None else int(t_prep)
     M=int(round(math.log2(rho.shape[0])));d=1<<M
@@ -685,7 +670,7 @@ def derangement_branching(rho,N:int,hw:Hardware,ro,t_prep=None):
             full,_=cswap_gadget(full,n3,0,list(range(1,1+M)),list(range(1+M,n3)),hw)
             if hw.derangement_readout=='end':
                 full=apply_idle(full,range(1+M,n3),n3,(N-1-k)*Tc,hw)
-            full=_readout_register(full,ro,n3,1+M,hw)
+            full=read_out([full],ro,n3,[1+M],hw)[0][0]
             for b in range(d):
                 sub=_project_register(full,n3,1+M,M,b)
                 kk=list(key);kk[b]+=1;kk=tuple(kk)
@@ -697,7 +682,7 @@ def derangement_branching(rho,N:int,hw:Hardware,ro,t_prep=None):
     # the hub register A is read with the control
     signs,values,probs=[],[],[]
     for key,op in branches.items():
-        op=_readout_register(op,ro,1+M,1,hw)
+        op=read_out([op],ro,1+M,[1],hw)[0][0]
         p,m=_x_branches(op,d)
         p,m=observed_branches(p,m,hw.readout_q)
         spent=float(np.dot(key,vals))

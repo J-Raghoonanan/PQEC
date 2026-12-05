@@ -23,12 +23,12 @@ python pqes_new_numerics/run_simulations.py --profile standard   # ~2 min
 python pqes_new_numerics/run_simulations.py --profile full --seed 31 --rmse 0.03
 python pqes_new_numerics/plot_results.py
 python pqes_new_numerics/run_simulations.py --profile full --seed 31 --rmse 0.03 --task readout_rule   # ~4 min
-OMP_NUM_THREADS=1 python pqes_new_numerics/run_simulations.py --profile full --seed 31 --rmse 0.03 --task phase_optn --workers 12   # ~7 min (≈32 CPU-min)
+OMP_NUM_THREADS=1 python pqes_new_numerics/run_simulations.py --profile full --seed 31 --rmse 0.03 --task phase_optn   # ~19 min
 ```
 
 `--task all` runs the published studies only. `--task readout_rule` runs the uniform observable-readout rule and the unmitigated baseline (below). It writes only its own CSVs and `manifest_readout_rule.json`.
 
-`--task phase_optn` runs every implementation at every N it may use (below), so each can be ranked at its own cheapest N. It writes only `phase_uniform_optN.csv`, `phase_uniform_optN_end.csv`, `phase_uniform_optN_mc.csv` and `manifest_phase_optn.json`. `--workers` runs its slices in parallel processes; the output does not depend on the worker count. The committed files were generated with `OMP_NUM_THREADS=1`, as above.
+`--task phase_optn` runs every implementation at every N it may use (below), so each can be ranked at its own cheapest N. It writes only `phase_uniform_optN.csv`, `phase_uniform_optN_end.csv`, `phase_uniform_optN_mc.csv` and `manifest_phase_optn.json`. The committed files were generated with `OMP_NUM_THREADS=1`, as above.
 
 The committed data in `../data/pqes_new_numerics/` come from the `full` profile, with the arguments shown above. `manifest.json` records:
 - the profile and per-task runtimes;
@@ -260,6 +260,6 @@ The suite covers:
   - `end` = `mid` at zero idle, and `end` matches the oracle;
   - the baseline matches the analytic F and F(1−F), and every baseline study plans its exact shot count and reports its exact RMSE;
 - **branching derangement simulator and `phase_optn`** (`tests/test_phase_optn.py`):
-  - branching equals the dense arm (moments to 10⁻¹², outcome table, whole ledger) for M = 2, N = 2–5 and M = 1, N = 2–8, both timings, with and without the flip correction;
+  - branching equals the dense arm (moments to 10⁻¹², outcome table, whole ledger) for M = 2, N = 2–4 and M = 1, N = 2, 3, 6 and 8, each at both timings, with and without the flip correction, and for M = 2, N = 5 at `mid` with the correction and at `end` without it;
   - beyond the dense limit (M = 2, N = 6 and 8), the ideal identities t = Tr ρᴺ, Tr(OW) = Tr(Oρᴺ) and m₁ = Tr(Oρ), and the wide-cyclic ledger;
   - the quick-profile `phase_optn` rows at N = 4 equal `phase_uniform`'s.

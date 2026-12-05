@@ -657,7 +657,7 @@ def _optn_slice(job):
     return rows,mc
 
 
-def phase_optn_study(profile,seed,eps=EPS,workers=1):
+def phase_optn_study(profile,seed,eps=EPS):
     """The phase_uniform grid (M=2, bell_tilted, p_src=0.14, uniform rule with
     the O bits corrected) with every arm at every N it may use (optn_sets),
     so each implementation can be ranked at its own cheapest N. Returns three
@@ -665,14 +665,10 @@ def phase_optn_study(profile,seed,eps=EPS,workers=1):
       grid  derangement read mid-circuit, every arm   -> phase_uniform_optN.csv
       end   derangement read at the end, D only       -> phase_uniform_optN_end.csv
       mc    Monte Carlo of every feasible row of both -> phase_uniform_optN_mc.csv
-    Slices run in order on `workers` processes; the output does not depend on
-    the worker count."""
+    """
     _,_,slices,_=_phase_grid(profile)
     jobs=[(profile,seed,eps,timing,e2,lp) for timing in ('mid','end') for e2,lp in slices]
-    if workers>1:
-        from multiprocessing import get_context
-        with get_context('spawn').Pool(workers) as pool:res=pool.map(_optn_slice,jobs,chunksize=1)
-    else:res=[_optn_slice(j) for j in jobs]
+    res=[_optn_slice(j) for j in jobs]
     grid=[r for j,(rr,_) in zip(jobs,res) if j[3]=='mid' for r in rr]
     end=[r for j,(rr,_) in zip(jobs,res) if j[3]=='end' for r in rr]
     mc=[r for _,m in res for r in m]
@@ -1031,7 +1027,6 @@ def main():
     parser.add_argument('--seed',type=int,default=31)
     parser.add_argument('--rmse',type=float,default=EPS,help='Target RMSE for shot planning')
     parser.add_argument('--data-dir',type=Path,default=DEFAULT_DATA)
-    parser.add_argument('--workers',type=int,default=1,help='processes for phase_optn (output does not depend on it)')
     args=parser.parse_args()
     args.data_dir.mkdir(parents=True,exist_ok=True)
     if not 0<args.rmse<1:raise ValueError('rmse must be in (0,1)')
@@ -1050,7 +1045,7 @@ def main():
            'phase_baseline':lambda:phase_baseline_study(P,args.rmse),
            'placement_baseline':lambda:placement_baseline_study(P,args.rmse),
            'channel_physical_baseline':lambda:channel_physical_baseline_study(P,args.rmse),
-           'phase_optn':lambda:phase_optn_study(P,args.seed,args.rmse,args.workers)}
+           'phase_optn':lambda:phase_optn_study(P,args.seed,args.rmse)}
     selected={'all':TASKS,'readout_rule':READOUT_TASKS}.get(args.task,[args.task])
     print('='*75);print('PQES NEW NUMERICS — COMPILED-GATE NOISY INSTRUMENTS ON ONE CLOCK')
     print(f'profile={P} task={args.task} data={args.data_dir}');print('='*75)
@@ -1127,7 +1122,7 @@ def write_optn_manifest(args,runtimes):
     P=args.profile
     manifest=dict(simulator='pqes_new_numerics_v2',profile=P,seed=args.seed,rmse_target=args.rmse,
                   delta_method_guard_St2=50,task_profiles={t:P for t in runtimes},task_runtimes_s=runtimes,
-                  workers=args.workers,n_sets={k:list(v) for k,v in optn_sets(P).items()},
+                  n_sets={k:list(v) for k,v in optn_sets(P).items()},
                   uniform_rule_reference_hardware={f'{lp}_{t}':uniform_rule(reference(lp),t).record(readout=True)
                                                    for lp in ('fast','slow') for t in ('mid','end')},
                   specifications={
