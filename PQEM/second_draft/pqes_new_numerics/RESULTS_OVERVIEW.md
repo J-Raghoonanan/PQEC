@@ -6,7 +6,7 @@
 - compiled CNOT–Toffoli–CNOT SWAP gadgets with the draft's two-qubit depolarizing channel;
 - one shared clock, with idle noise on every waiting qubit;
 - resets charged per actual reuse;
-- ideal observable readouts in every arm (readout error acts only on recorded sign and control bits); Section 9 replaces this with one uniform readout rule;
+- ideal observable readouts in every arm (readout error acts only on recorded sign and control bits); Section 9 replaces this with one uniform readout rule, and Section 10 adds each implementation at its own cheapest N under that rule;
 - spent derangement registers read out mid-circuit as soon as their CSWAP ends;
 - VCP2 purifying only layers that contain a two-qubit gate, each with a fresh control;
 - the reference hardware in `README.md` (ε₁ = ε₂/10).
@@ -16,7 +16,7 @@ These are **generic toy-hardware results**, not a device calibration. Each state
 ## Validation
 
 - **Tests and oracle:**
-  - 122 tests pass, including the independent oracle and a regression test for every audit and review defect (25 of them check the readout rule of Section 9).
+  - 156 tests pass, including the independent oracle and a regression test for every audit and review defect (25 of them check the readout rule of Section 9, and 34 the branching derangement simulator and `phase_optn` of Section 10).
   - The oracle is a brute-force simulator with explicit Kraus sums, every register kept, every outcome string enumerated, and hand-derived clock waits.
   - Agreement is 10⁻¹³ under all noise mechanisms at once.
 - **Ideal identities:** all six arms give R = ρ and W = ρᴺ to ≤ 2.7×10⁻¹⁵ (70 cases; M = 1, 2; N = 2, 4, 8).
@@ -303,12 +303,40 @@ The basis change adds about −0.004 bias to every arm, and the corrected flips 
   - channel purification, 3 rows: product at ε₂ = 0.02, under every apparatus (400 vs 432).
 - **Infeasible cells in both studies:** the entangling M = 2 circuit at ε₂ ≥ 0.01.
 
+## 10. Each implementation at its own cheapest N (`--task phase_optn`)
+
+The Section 9 grid (uniform rule, O bits corrected) with every arm at every N it may use: the trees P and R at N ∈ {2, 4, 8, 16}, S, C and W at N = 2–16, and derangement D at N = 2–8. Above 1+MN = 9 qubits, D runs on the exact branching simulator, which matches the dense one to 10⁻¹² where both run (`tests/test_phase_optn.py`). Each cell is ranked by the cost metric, then width, then `clock_duration`, over all rows, so each implementation is compared at its own cheapest N. These are the numbers of the third draft's Table III and Fig. 8.
+
+**Every N = 2 row is infeasible:** bias −0.038 to −0.093 against the 0.03 target.
+
+**Winners by shots, D read `mid`** (the five metrics, shots, CNOTs, CNOTs + Toffolis, duration and space-time, give the same implementation in every cell; only D's N can differ):
+
+| Width budget | Feasible cells (both latency profiles) | Winners |
+|---|---|---|
+| ≤ 5 | 132 | C@3 128, S@3 4 |
+| ≤ 7 | 168 | D@3 168 |
+| ≤ 9 | 204 | D@3 132, D@4 72 |
+| unconstrained | 216 | D@3 132, D@4 60, D@5 12, D@6 12 |
+
+- **Within 5 qubits** D can run only at N = 2, which misses the target; C@3 and S@3 differ by a median of 15% (range 1.00–1.75), so these assignments are close.
+- **Within 7 qubits** D@3 needs a median of 2.31× (ε₂ = 0.002) and 2.73× (ε₂ = 0.005) fewer shots than the runner-up, W@3. At ε₂ = 0.01, 12 cells per latency profile (24 in all) are feasible; R@4 is the runner-up in 12 of them, where D@3 needs 3.6–5.9× fewer shots, and D@3 is the only feasible implementation in the other 12.
+- **Unconstrained**, every cell with ε₂ ≤ 0.01 is feasible, and D is the only feasible implementation in 48 of them, all at ε₂ = 0.01 (24 per latency profile). No cell is feasible at ε₂ = 0.02.
+- **The trees win no cell.** The narrow recycled-tree regime of Section 9 exists only at fixed N = 4.
+
+**Each implementation's cheapest N** over the feasible cells: C, S at 3; W at 3 (132) or 4 (12); R at 4; P at 4 (150) or 8 (6); D at 3 (132), 4 (60), 5 (12) or 6 (12). D's cap N ≤ 8 never binds.
+
+**Reference cell** (ε₂ = 0.005, fast, q = 0.01, idle 5×10⁻⁴): D@3 has bias −0.0186, v = 0.722 and needs 1216 shots; W@3 has −0.0210, 1.489 and 3133. Read at the end, D@3 needs 1321 shots (bias −0.0198).
+
+**D read `end`** (`phase_uniform_optN_end.csv`, with the other arms from the `mid` file): unconstrained, 180 feasible cells, D@3 120, D@4 36, W@3 12, W@4 12. W takes only the highest-idle row (idle 4×10⁻³) at ε₂ = 0.002 and 0.005.
+
+**Monte Carlo** (`phase_uniform_optN_mc.csv`, 8232 feasible rows, 7404 `mid` and 828 `end`): RMSE / target 0.955–1.084, median 1.004. 95 rows lie outside [0.95, 1.05], all above it. The guard never binds. The 95% CI covers the target in 91% of rows.
+
 ## Claim boundaries
 
 **What the data support:**
 - an unfavourable readout result for measured trees;
 - the cyclic-derangement estimator (9 qubits at M = 2, N = 4) winning every feasible cell when width is not constrained (published readout, and the uniform rule with `mid` timing; with `end` timing it does not, see Section 9);
-- one narrow favourable regime for PQES: the depth-first recycled tree under a width budget of 7 qubits, at ε₂ ≈ 0.01, fast measurement, and a target RMSE near the bias floor.
+- one narrow favourable regime for PQES: the depth-first recycled tree under a width budget of 7 qubits, at ε₂ ≈ 0.01, fast measurement, and a target RMSE near the bias floor. It holds only at fixed N = 4: with each implementation at its own cheapest N, D@3 wins those cells (Section 10).
 
 **Unfavourable for compression, channel purification and weak noise:**
 - Mid-circuit compression and compiled VCP2 are unfavourable at these parameters.

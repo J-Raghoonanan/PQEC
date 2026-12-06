@@ -625,6 +625,92 @@ def run_derangement(rho,N:int,model:Hardware,O,t_prep=None,ledger=None):
     return dict(mom,R1=partial_trace(Rf,regs[0],M*N),W1=partial_trace(Wf,regs[0],M*N),Rfull=Rf,Wfull=Wf)
 
 
+def _project_register(op,n,off,M,b):
+    """<b| op |b> on the M-qubit register at wires off..off+M-1 of n wires."""
+    t=op.reshape((2,)*(2*n))
+    bits=[(b>>(M-1-j))&1 for j in range(M)]
+    idx=[slice(None)]*(2*n)
+    for j,bit in enumerate(bits):
+        idx[off+j]=bit;idx[n+off+j]=bit
+    k=n-M
+    return t[tuple(idx)].reshape(1<<k,1<<k)
+
+
+def derangement_branching(rho,N:int,hw:Hardware,ro,t_prep=None):
+    """Exact derangement arm for any N, without the dense joint state.
+
+    run_derangement holds all 1+MN qubits. Here each spent register B_k is read
+    out right after its CSWAP (with derangement_readout 'end' it first idles
+    (N-1-k)(M+2) units, as no later gate touches it), so its readout (basis
+    change, flips, projective measurement) is done at once and only the
+    (control, A) operator is carried, one per outcome branch. Branches are
+    merged by the multiset of spent-register outcome strings, which fixes the
+    register-averaged reported value, so the joint law of (reported parity,
+    register-averaged value), all the ratio estimator uses, is exact. At most
+    C(N+d-2, d-1) operators of 1+2M qubits (d=2^M).
+
+    `ro` is O's compiled readout (readout.target_readout). The schedule and
+    ledger equal run_derangement's plus readout.read_out's.
+    Returns (moments dict, Ledger, outcome table (signs, values, probs)).
+    """
+    from readout import reported_observable,uses_readout,read_out   # readout and circuits import core
+    from circuits import apply_layer
+    tp=hw.t_prep if t_prep is None else int(t_prep)
+    M=int(round(math.log2(rho.shape[0])));d=1<<M
+    led=Ledger();led.peak_qubits=_width(M,N,'derangement');led.preparations=N
+    Tc=cswap_duration(M,hw)
+    vals=np.real(np.diag(reported_observable(ro,hw)))   # reported value of each outcome string
+    n3=1+2*M
+    branches={(0,)*d:np.kron(ancilla_plus(hw,False),rho.astype(complex))}
+    led.gates1+=1
+    for k in range(1,N):
+        new={}
+        for key,op in branches.items():
+            full=np.kron(op,rho.astype(complex))
+            full,_=cswap_gadget(full,n3,0,list(range(1,1+M)),list(range(1+M,n3)),hw)
+            if hw.derangement_readout=='end':
+                full=apply_idle(full,range(1+M,n3),n3,(N-1-k)*Tc,hw)
+            full=read_out([full],ro,n3,[1+M],hw)[0][0]
+            for b in range(d):
+                sub=_project_register(full,n3,1+M,M,b)
+                kk=list(key);kk[b]+=1;kk=tuple(kk)
+                new[kk]=new[kk]+sub if kk in new else sub
+        branches=new
+        gadget_counts(M,hw,led)
+        if hw.derangement_readout=='end':
+            led.data_idle+=M*(N-1-k)*Tc
+    # the hub register A is read with the control
+    signs,values,probs=[],[],[]
+    for key,op in branches.items():
+        op=read_out([op],ro,1+M,[1],hw)[0][0]
+        p,m=_x_branches(op,d)
+        p,m=observed_branches(p,m,hw.readout_q)
+        spent=float(np.dot(key,vals))
+        for s,br in ((1,p),(-1,m)):
+            diag=np.clip(np.real(np.diag(br)),0,None)
+            for a in range(d):
+                signs.append(s);values.append((spent+vals[a])/N);probs.append(diag[a])
+    signs=np.array(signs,float);values=np.array(values);probs=np.array(probs)
+    trR=probs.sum()
+    t=float(np.dot(signs,probs));num=float(np.dot(signs*values,probs))
+    m1=float(np.dot(values,probs));m2=float(np.dot(values**2,probs))
+    # ledger: the basis change on every register (as readout.read_out), clock, measurements
+    if uses_readout(hw) and hw.obs_basis_change:
+        for _ in range(N):
+            for layer in ro.layers:
+                apply_layer(np.eye(d,dtype=complex)/d,layer,M,hw,ledger=led)
+        led.duration+=len(ro.layers)
+    led.duration+=(tp+(N-1)*Tc+hw.t_meas) if N>1 else tp
+    led.measurements+=N if N>1 else 0
+    # merge identical (sign, value) outcomes, in first-seen order (exact for the ratio estimator)
+    agg={}
+    for s,v,pr in zip(signs,np.round(values,12),probs):
+        agg[(s,v)]=agg.get((s,v),0.)+pr
+    sg=np.array([k[0] for k in agg],float);vv=np.array([k[1] for k in agg],float)
+    pp=np.array(list(agg.values()),float);pp=pp/pp.sum()
+    return dict(t=t,num=num,m1=m1,m2=m2,trR=float(trR)),led,(sg,vv,pp)
+
+
 def run_unmitigated(rho,model:Hardware,t_prep=None,ledger=None):
     """Unmitigated baseline: one noisy source copy, O read directly; no control.
 
